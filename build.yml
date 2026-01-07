@@ -1,0 +1,91 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  release:
+    types: [ published ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        python-version: [3.7, 3.8, 3.9]
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Set up Python
+      uses: actions/setup-python@v3
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pyinstaller
+
+    - name: Build with PyInstaller
+      run: |
+        pyinstaller --onefile --windowed --icon=icon.ico --add-data "models;models" --add-data "data;data" demo_app.py
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v3
+      with:
+        name: content-moderator-${{ matrix.python-version }}
+        path: dist/demo_app.exe
+
+    - name: Package
+      if: matrix.python-version == '3.9'
+      run: |
+        mkdir package
+        copy dist/demo_app.exe package/
+        copy README.txt package/
+        copy config.json package/
+        xcopy /E /I data package\data
+        xcopy /E /I models package\models
+        7z a -tzip package.zip package\
+
+    - name: Create Release
+      if: matrix.python-version == '3.9'
+      uses: softprops/action-gh-release@v1
+      with:
+        files: package.zip
+        draft: false
+        prerelease: false
+        name: Content Moderator v${{ github.run_number }}
+        body: |
+          Content Moderator 智能审核系统 v${{ github.run_number }}
+          新版本发布！
+          ----------
+          更新内容：
+          - 自动构建与打包
+          - 优化模型性能
+          - 改进用户界面
+        token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Generate Changelog
+      if: matrix.python-version == '3.9'
+      run: |
+        echo "# 更新日志" > CHANGELOG.md
+        echo "" >> CHANGELOG.md
+        echo "## 版本 ${{ github.run_number }}" >> CHANGELOG.md
+        echo "- 生成时间: $(date)" >> CHANGELOG.md
+        echo "- Python版本: ${{ matrix.python-version }}" >> CHANGELOG.md
+
+    - name: Update Changelog
+      if: matrix.python-version == '3.9'
+      uses: actions/upload-artifact@v3
+      with:
+        name: changelog
+        path: CHANGELOG.md
